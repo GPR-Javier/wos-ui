@@ -55,6 +55,13 @@ import {
   type SalaryDispute,
   type DisputeStatus,
 } from "@/lib/salary-dispute-api"
+import {
+  ADJUSTMENT_IS_EARNING,
+  ADJUSTMENT_TYPES,
+  ADJUSTMENT_TYPE_HINT,
+  ADJUSTMENT_TYPE_LABEL,
+  type AdjustmentType,
+} from "@/lib/salary-adjustment-api"
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -139,6 +146,23 @@ function ReviewModal({
 }) {
   const [notes, setNotes] = useState(dispute.resolutionNotes ?? "")
 
+  // Approval decides the money as well as the outcome. Pre-filled with the claimed discrepancy,
+  // which is the usual answer, but editable: agreeing the payslip was wrong does not commit the
+  // company to the employee's arithmetic. A negative discrepancy means the overpayment ran the
+  // other way, so the default type flips to a recovery.
+  const claimed = dispute.discrepancyAmount
+  const [adjAmount, setAdjAmount] = useState(String(Math.abs(claimed)))
+  const [adjType, setAdjType] = useState<AdjustmentType>(
+    claimed < 0 ? "RECOVERY" : "CORRECTION"
+  )
+  const [skipAdjustment, setSkipAdjustment] = useState(false)
+
+  const parsedAmount = Number(adjAmount)
+  const amountValid =
+    adjAmount.trim() !== "" &&
+    Number.isFinite(parsedAmount) &&
+    parsedAmount >= 0
+
   const underReviewMutation = useMarkDisputeUnderReview()
   const requestDocsMutation = useRequestDisputeDocuments()
   const approveMutation = useApproveSalaryDispute()
@@ -161,7 +185,16 @@ function ReviewModal({
         { onSuccess: onClose }
       )
     else if (mode === "approve")
-      approveMutation.mutate(p, { onSuccess: onClose })
+      approveMutation.mutate(
+        {
+          id: dispute.id,
+          resolutionNotes: notes || null,
+          adjustmentAmount: skipAdjustment ? null : parsedAmount,
+          adjustmentType: skipAdjustment ? null : adjType,
+          skipAdjustment,
+        },
+        { onSuccess: onClose }
+      )
     else if (mode === "reject") rejectMutation.mutate(p, { onSuccess: onClose })
     else if (mode === "close") closeMutation.mutate(p, { onSuccess: onClose })
   }
@@ -366,19 +399,109 @@ function ReviewModal({
             </div>
           )}
 
-          {/* Approving records the decision; it does not touch payroll (see below). */}
+          {/* Approving creates the pay adjustment that actually settles this. */}
           {mode === "approve" && (
-            <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 dark:border-amber-800/40 dark:bg-amber-900/10">
+            <div className="space-y-2.5 rounded-lg border border-green-200 bg-green-50/60 p-3 dark:border-green-800/40 dark:bg-green-900/10">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-semibold tracking-wider text-green-700 uppercase dark:text-green-400">
+                  Pay adjustment
+                </p>
+                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    className="size-3.5 accent-green-600"
+                    checked={skipAdjustment}
+                    onChange={(e) => setSkipAdjustment(e.target.checked)}
+                  />
+                  Settled outside payroll
+                </label>
+              </div>
+
+              {skipAdjustment ? (
+                <p className="text-[12px] text-muted-foreground">
+                  No adjustment will be created. Use this only when the employee
+                  has already been paid another way — otherwise the approval
+                  changes nothing about their pay.
+                </p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-[11px]">Type</Label>
+                      <select
+                        className="h-8 w-full rounded-md border border-border bg-background px-2 text-[12px]"
+                        value={adjType}
+                        onChange={(e) =>
+                          setAdjType(e.target.value as AdjustmentType)
+                        }
+                      >
+                        {ADJUSTMENT_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {ADJUSTMENT_TYPE_LABEL[t]}
+                            {ADJUSTMENT_IS_EARNING[t] ? "" : " (deduction)"}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px]">Amount</Label>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="h-8 text-[12px] tabular-nums"
+                        value={adjAmount}
+                        onChange={(e) => setAdjAmount(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    {ADJUSTMENT_TYPE_HINT[adjType]} ·{" "}
+                    {ADJUSTMENT_IS_EARNING[adjType]
+                      ? "added to"
+                      : "deducted from"}{" "}
+                    the next payroll run that covers {dispute.userName}.
+                    {Math.abs(parsedAmount - Math.abs(claimed)) > 0.005 &&
+                      amountValid && (
+                        <> Claimed: {fmtPeso(Math.abs(claimed))}.</>
+                      )}
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Already approved — show whether the decision reached payroll. */}
+          {mode === "view" && dispute.status === "APPROVED" && (
+            <div
+              className={cn(
+                "flex items-start gap-2 rounded-lg border px-3 py-2.5 text-[12px]",
+                dispute.adjustmentId
+                  ? "border-green-200 bg-green-50 text-green-700 dark:border-green-800/40 dark:bg-green-900/10 dark:text-green-400"
+                  : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/40 dark:bg-amber-900/10 dark:text-amber-400"
+              )}
+            >
               <HugeiconsIcon
-                icon={Alert01Icon}
+                icon={
+                  dispute.adjustmentId ? CheckmarkCircle02Icon : Alert01Icon
+                }
                 size={14}
                 strokeWidth={1.8}
-                className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
+                className="mt-0.5 shrink-0"
               />
-              <p className="text-[12px] text-amber-700 dark:text-amber-400">
-                This records the decision and notifies the employee. The pay
-                adjustment itself is not created automatically — apply it in the
-                next payroll run, then close the dispute.
+              <p>
+                {dispute.adjustmentId ? (
+                  <>
+                    Pay adjustment #{dispute.adjustmentId} for{" "}
+                    {fmtPeso(dispute.adjustmentAmount ?? 0)} is queued for the
+                    next payroll run.
+                  </>
+                ) : (
+                  <>
+                    Approved without a pay adjustment — recorded as settled
+                    outside payroll.
+                  </>
+                )}
               </p>
             </div>
           )}
@@ -432,10 +555,14 @@ function ReviewModal({
             <Button
               size="sm"
               className="bg-green-600 hover:bg-green-700"
-              disabled={busy}
+              disabled={busy || (!skipAdjustment && !amountValid)}
               onClick={handleSubmit}
             >
-              {busy ? "Approving…" : "Approve Dispute"}
+              {busy
+                ? "Approving…"
+                : skipAdjustment
+                  ? "Approve Dispute"
+                  : "Approve & Create Adjustment"}
             </Button>
           )}
           {mode === "reject" && (

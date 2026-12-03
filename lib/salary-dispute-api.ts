@@ -1,3 +1,4 @@
+import type { AdjustmentType } from "./salary-adjustment-api"
 import { api } from "./api"
 import type { PageResponse } from "./admin-api"
 
@@ -61,6 +62,13 @@ export interface SalaryDispute {
   /** Download URLs, in upload order. Mirrors `attachments[].url`. */
   attachmentUrls: string[]
   attachments: DisputeAttachment[]
+  /**
+   * The pay adjustment the approval created in payroll. Non-null is the proof the decision reached
+   * payroll; null on an approved dispute means it was settled outside it.
+   */
+  adjustmentId: number | null
+  /** What was actually approved — may differ from the discrepancy the employee claimed. */
+  adjustmentAmount: number | null
   createdAt: string
   updatedAt: string
 }
@@ -80,6 +88,21 @@ export type UpdateDisputePayload = Omit<CreateDisputePayload, "isDraft">
 
 export interface ReviewDisputePayload {
   resolutionNotes?: string | null
+}
+
+/**
+ * Approval, which is where the money is decided too — approving and not paying was the gap this
+ * closed. Everything but the note is optional: omitting them pays the claimed discrepancy as a
+ * `CORRECTION`.
+ */
+export interface ApproveDisputePayload {
+  resolutionNotes?: string | null
+  /** Defaults to `discrepancyAmount` server-side. */
+  adjustmentAmount?: number | null
+  /** An `AdjustmentType`; `CORRECTION` unless the amount is negative, which implies `RECOVERY`. */
+  adjustmentType?: AdjustmentType | null
+  /** Approve without any pay adjustment — for a dispute settled outside payroll. */
+  skipAdjustment?: boolean
 }
 
 export const salaryDisputeApi = {
@@ -180,10 +203,14 @@ export const salaryDisputeApi = {
       })
       .then((r) => r.data),
 
-  approve: (id: number, resolutionNotes?: string | null) =>
+  /** Approves and, unless `skipAdjustment`, creates the pay adjustment in the same call. */
+  approve: (id: number, body: ApproveDisputePayload = {}) =>
     api
       .post<SalaryDispute>(`/hr/salary-disputes/${id}/approve`, {
-        resolutionNotes: resolutionNotes ?? null,
+        resolutionNotes: body.resolutionNotes ?? null,
+        adjustmentAmount: body.adjustmentAmount ?? null,
+        adjustmentType: body.adjustmentType ?? null,
+        skipAdjustment: body.skipAdjustment ?? false,
       })
       .then((r) => r.data),
 

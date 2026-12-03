@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
+import { isStatutoryName } from "@/lib/pay-structure"
 import {
   usePayrollSetups,
   useCreatePayrollSetup,
@@ -121,27 +122,6 @@ const DEDUCTION_PRESETS: { value: string; label: string; group: string }[] = [
   { value: "Equipment", label: "Equipment", group: "Company" },
   { value: "__custom__", label: "Custom…", group: "" },
 ]
-
-/**
- * Names that duplicate something payroll already computes. Matched loosely because the collision is
- * about intent, not spelling — "SSS Contribution", "sss", and "SSS Premium" are all the same
- * mistake. Loans are excluded: an "SSS Loan" is a real, separate deduction.
- */
-const STATUTORY_PATTERNS = [
-  /\bsss\b/i,
-  /\bphil\s*health\b/i,
-  /\bpag[\s-]?ibig\b/i,
-  /\bhdmf\b/i,
-  /\bwithholding\b/i,
-  /\b(income\s+)?tax\b/i,
-  /\bbir\b/i,
-]
-
-export function isStatutoryName(name: string): boolean {
-  if (!name) return false
-  if (/\bloan\b/i.test(name)) return false
-  return STATUTORY_PATTERNS.some((re) => re.test(name))
-}
 
 const PRESET_VALUES = new Set(
   DEDUCTION_PRESETS.map((p) => p.value).filter((v) => v !== "__custom__")

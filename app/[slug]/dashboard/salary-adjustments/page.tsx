@@ -1,13 +1,12 @@
 import type { Metadata } from "next"
-import { ComingSoon } from "@/components/custom/coming-soon"
+import { SalaryAdjustmentManagementSection } from "@/components/dashboard/admin/salary-adjustment-management"
 
 export const metadata: Metadata = { title: "Salary Adjustments" }
 
 export default function SalaryAdjustmentsPage() {
   return (
-    <ComingSoon
-      title="Salary Adjustments"
-      description="Review and process employee salary adjustments and corrections."
-    />
+    <div className="animate-in p-6 duration-300 fade-in">
+      <SalaryAdjustmentManagementSection />
+    </div>
   )
 }

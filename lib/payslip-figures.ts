@@ -28,6 +28,11 @@ export interface FigureSection {
   total?: string
   /** True when every figure in the section is zero — the renderer omits it entirely. */
   empty?: boolean
+  /**
+   * Overrides the block's fixed heading when the section's contents outgrew it — Allowances
+   * becomes "Allowances & adjustments" once a one-off adjustment rides along in it.
+   */
+  heading?: string
 }
 
 export interface PayslipFigures {
@@ -121,6 +126,10 @@ export interface PayslipRecord {
   allowanceLines?: PayslipLine[] | null
   overtimePay?: number | null
   overtimeBreakdown?: PayslipOvertimeLine[] | null
+  /** Signed one-off adjustments: positive is an earning, negative a deduction. */
+  adjustmentLines?: PayslipLine[] | null
+  adjustmentEarnings?: number | null
+  adjustmentDeductions?: number | null
   grossPay?: number | null
   absences?: number | null
   sss?: number | null
@@ -149,6 +158,74 @@ function overtimeLabel(line: PayslipOvertimeLine): string {
   return line.hours ? `${name} · ${line.hours} hrs` : name
 }
 
+/**
+ * Splits the signed adjustment lines into the two sides of the payslip, printed unsigned — the
+ * section each appears under already says which way the money went.
+ *
+ * Adjustments ride inside Allowances and Deductions rather than getting a block of their own
+ * because payslip blocks are locked and seeded: a company that has customised its layout holds a
+ * frozen snapshot of the block list, so a new block type would be invisible there and its gross
+ * would no longer equal the sum of the sections above it. Unpaid leave already rides inside
+ * Deductions for the same reason.
+ */
+function adjustmentParts(lines: PayslipLine[] | null | undefined) {
+  const earnings: FigureRow[] = []
+  const deductions: FigureRow[] = []
+  let earningsTotal = 0
+  let deductionsTotal = 0
+
+  for (const l of lines ?? []) {
+    const amount = nz(l.amount)
+    if (amount === 0) continue
+    const row = { label: l.label, amount: peso(Math.abs(amount)) }
+    if (amount > 0) {
+      earnings.push(row)
+      earningsTotal += amount
+    } else {
+      deductions.push(row)
+      deductionsTotal += -amount
+    }
+  }
+  return { earnings, deductions, earningsTotal, deductionsTotal }
+}
+
+/**
+ * The Allowances section, which also carries earning-side adjustments. With adjustments present it
+ * switches to labelled groups so a dispute payout is never mistaken for a recurring allowance, and
+ * its total grows to match — gross pay includes both, so a total that covered only the allowances
+ * would leave the gross unexplained.
+ */
+function allowancesSection(
+  allowanceRows: FigureRow[],
+  allowanceTotal: number,
+  adjustments: FigureRow[],
+  adjustmentsTotal: number
+): FigureSection {
+  if (adjustments.length === 0) {
+    return {
+      rows:
+        allowanceRows.length > 0
+          ? allowanceRows
+          : [{ label: "Allowances", amount: peso(allowanceTotal) }],
+      total: peso(allowanceTotal),
+      empty: allowanceTotal === 0,
+    }
+  }
+
+  const groups: FigureGroup[] = []
+  if (allowanceRows.length > 0)
+    groups.push({ label: "Allowances", rows: allowanceRows })
+  groups.push({ label: "Adjustments", rows: adjustments })
+
+  const total = allowanceTotal + adjustmentsTotal
+  return {
+    groups,
+    total: peso(total),
+    empty: total === 0,
+    heading: "Allowances & adjustments",
+  }
+}
+
 /** Real figures for one employee in a payroll run preview. */
 export function figuresFromCandidate(
   c: RunCandidate,
@@ -156,6 +233,7 @@ export function figuresFromCandidate(
   companyName?: string
 ): PayslipFigures {
   const deductionGroups: FigureGroup[] = []
+  const adjustments = adjustmentParts(c.adjustmentLines)
 
   const statutory = toRows(c.statutoryLines)
   if (statutory.length > 0)
@@ -174,12 +252,19 @@ export function figuresFromCandidate(
     })
   }
 
+  // Named, so a recovery doesn't fall through to the "Other deductions" bucket below — that
+  // bucket is for figures nothing accounts for, and this one has a reason the employee can read.
+  if (adjustments.deductions.length > 0) {
+    deductionGroups.push({ label: "Adjustments", rows: adjustments.deductions })
+  }
+
   // Anything the itemised lines don't account for. Should be zero; if it isn't, showing it beats
   // a breakdown that quietly disagrees with its own total.
   const accounted =
     nz(c.statutoryDeductions) +
     (c.deductionLines ?? []).reduce((t, l) => t + nz(l.amount), 0) +
-    nz(c.absences)
+    nz(c.absences) +
+    adjustments.deductionsTotal
   const unexplained =
     Math.round((nz(c.totalDeductions) - accounted) * 100) / 100
   if (unexplained > 0) {
@@ -220,14 +305,12 @@ export function figuresFromCandidate(
       total: peso(c.overtimePay),
       empty: nz(c.overtimePay) === 0,
     },
-    allowances: {
-      rows:
-        allowanceRows.length > 0
-          ? allowanceRows
-          : [{ label: "Allowances", amount: peso(c.allowances) }],
-      total: peso(c.allowances),
-      empty: nz(c.allowances) === 0,
-    },
+    allowances: allowancesSection(
+      allowanceRows,
+      nz(c.allowances),
+      adjustments.earnings,
+      adjustments.earningsTotal
+    ),
     grossPay: peso(c.grossPay),
     deductions: {
       groups: deductionGroups,
@@ -259,6 +342,7 @@ export function figuresFromCandidate(
  */
 export function figuresFromPayslip(p: PayslipRecord): PayslipFigures {
   const deductionGroups: FigureGroup[] = []
+  const adjustments = adjustmentParts(p.adjustmentLines)
 
   const statutory: FigureRow[] = []
   const addStatutory = (label: string, amount: number | null | undefined) => {
@@ -282,6 +366,10 @@ export function figuresFromPayslip(p: PayslipRecord): PayslipFigures {
     })
   }
 
+  if (adjustments.deductions.length > 0) {
+    deductionGroups.push({ label: "Adjustments", rows: adjustments.deductions })
+  }
+
   // Anything the itemised lines don't account for, rather than a total that silently exceeds them.
   const accounted =
     nz(p.sss) +
@@ -289,7 +377,8 @@ export function figuresFromPayslip(p: PayslipRecord): PayslipFigures {
     nz(p.pagibig) +
     nz(p.tax) +
     (p.deductionLines ?? []).reduce((t, l) => t + nz(l.amount), 0) +
-    nz(p.absences)
+    nz(p.absences) +
+    adjustments.deductionsTotal
   const unexplained =
     Math.round((nz(p.totalDeductions) - accounted) * 100) / 100
   if (unexplained > 0) {
@@ -326,14 +415,12 @@ export function figuresFromPayslip(p: PayslipRecord): PayslipFigures {
       total: peso(p.overtimePay),
       empty: nz(p.overtimePay) === 0,
     },
-    allowances: {
-      rows:
-        allowanceRows.length > 0
-          ? allowanceRows
-          : [{ label: "Allowances", amount: peso(p.incentives) }],
-      total: peso(p.incentives),
-      empty: nz(p.incentives) === 0,
-    },
+    allowances: allowancesSection(
+      allowanceRows,
+      nz(p.incentives),
+      adjustments.earnings,
+      adjustments.earningsTotal
+    ),
     grossPay: peso(p.grossPay),
     deductions: {
       groups: deductionGroups,

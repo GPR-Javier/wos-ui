@@ -47,6 +47,8 @@ import {
 } from "@/lib/assessment-api"
 import { cn } from "@/lib/utils"
 import { useSlugHref } from "@/lib/slug"
+import { CompensationForm } from "@/components/custom/compensation"
+import { fromDrafts, toDrafts, type PayLineDraft } from "@/lib/pay-structure"
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -102,6 +104,8 @@ type JobForm = {
   salaryCurrency: string
   salaryFrom: string
   salaryTo: string
+  /** Allowances the role advertises. An offer made from this posting starts with them. */
+  allowances: PayLineDraft[]
   status: JobPosting["status"]
   reapplyCooldownDays: string
   /** UserRole id (as string for the <select>) the applicant becomes when hired. */
@@ -412,6 +416,7 @@ const EMPTY_FORM: JobForm = {
   salaryCurrency: "PHP",
   salaryFrom: "",
   salaryTo: "",
+  allowances: [],
   status: "open",
   reapplyCooldownDays: "",
   hireUserRoleId: "",
@@ -436,6 +441,7 @@ function postingToForm(j: JobPosting): JobForm {
     salaryCurrency: j.salaryCurrency ?? "PHP",
     salaryFrom: j.salaryFrom != null ? String(j.salaryFrom) : "",
     salaryTo: j.salaryTo != null ? String(j.salaryTo) : "",
+    allowances: toDrafts(j.allowances),
     status: j.status,
     reapplyCooldownDays:
       j.reapplyCooldownDays != null ? String(j.reapplyCooldownDays) : "",
@@ -465,6 +471,7 @@ function formToPayload(f: JobForm): CreateJobPayload {
         ? parseFloat(f.salaryTo)
         : null,
     salaryPeriod: f.salaryPeriod || null,
+    allowances: fromDrafts(f.allowances),
     status: f.status,
     reapplyCooldownDays: f.reapplyCooldownDays.trim()
       ? Math.max(0, parseInt(f.reapplyCooldownDays, 10) || 0)
@@ -939,6 +946,25 @@ function JobModal({
                     </div>
                   </div>
                 )}
+              </div>
+
+              {/* The package beyond the range, through the same component the contract and the
+                  salary-change dialog use — so an offer made from this posting states the terms
+                  the candidate was shown rather than the position's grade at the time. */}
+              <div className="border-t border-border pt-3">
+                <CompensationForm
+                  hideBasic
+                  hideDeductions
+                  value={{
+                    basicAmount: form.salaryFrom,
+                    period: form.salaryPeriod || "monthly",
+                    allowances: form.allowances,
+                    deductions: [],
+                  }}
+                  onChange={(v) =>
+                    setForm({ ...form, allowances: v.allowances })
+                  }
+                />
               </div>
             </div>
           </div>

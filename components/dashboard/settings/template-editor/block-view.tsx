@@ -390,11 +390,13 @@ export function BlockView({
         />
       )
     case "allowancesTable":
+      // The heading is overridden when a one-off adjustment rides in this section, so a dispute
+      // payout isn't filed under "Allowances".
       return figures.allowances.empty ? null : (
         <FigureTable
-          heading="Allowances"
+          heading={figures.allowances.heading ?? "Allowances"}
           section={figures.allowances}
-          totalLabel="Total allowances"
+          totalLabel={figures.allowances.heading ? "Total" : "Total allowances"}
           style={{ ...pad, fontSize: s.fontSize, color: s.color }}
         />
       )

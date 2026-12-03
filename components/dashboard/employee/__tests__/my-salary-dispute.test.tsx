@@ -160,6 +160,8 @@ function dispute(over: Partial<SalaryDispute> = {}): SalaryDispute {
     reviewedAt: null,
     attachmentUrls: [],
     attachments: [],
+    adjustmentId: null,
+    adjustmentAmount: null,
     createdAt: "2026-05-21T09:00:00",
     updatedAt: "2026-05-21T09:00:00",
     ...over,
@@ -371,6 +373,39 @@ describe("detail dialog actions", () => {
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: /Edit/ })
+    ).not.toBeInTheDocument()
+  })
+
+  /** "Approved" on its own leaves the employee's real question — how much — unanswered. */
+  it("tells an approved employee what will land on their payslip", () => {
+    state.paged = {
+      content: [
+        dispute({
+          status: "APPROVED",
+          adjustmentId: 555,
+          adjustmentAmount: 2500,
+        }),
+      ],
+      totalElements: 1,
+      totalPages: 1,
+    }
+    renderSection()
+    openDetail()
+    // Scoped to the banner — the claimed discrepancy row carries the same figure.
+    const banner = screen.getByText(/will be applied to your next payslip/)
+    expect(banner.textContent).toContain("₱2,500.00")
+  })
+
+  it("says nothing about a payslip when the dispute was settled outside payroll", () => {
+    state.paged = {
+      content: [dispute({ status: "APPROVED", adjustmentId: null })],
+      totalElements: 1,
+      totalPages: 1,
+    }
+    renderSection()
+    openDetail()
+    expect(
+      screen.queryByText(/will be applied to your next payslip/)
     ).not.toBeInTheDocument()
   })
 

@@ -3,6 +3,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   salaryDisputeApi,
+  type ApproveDisputePayload,
   type DisputeStatus,
   type CreateDisputePayload,
   type UpdateDisputePayload,
@@ -140,17 +141,19 @@ export function useRequestDisputeDocuments() {
   })
 }
 
+/**
+ * Approving also creates the pay adjustment, so this invalidates the adjustments list too — the
+ * Salary Adjustments screen gains a row the moment a dispute is approved.
+ */
 export function useApproveSalaryDispute() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({
-      id,
-      resolutionNotes,
-    }: {
-      id: number
-      resolutionNotes?: string | null
-    }) => salaryDisputeApi.approve(id, resolutionNotes),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    mutationFn: ({ id, ...body }: { id: number } & ApproveDisputePayload) =>
+      salaryDisputeApi.approve(id, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: KEY })
+      qc.invalidateQueries({ queryKey: ["salary-adjustments"] })
+    },
   })
 }
 

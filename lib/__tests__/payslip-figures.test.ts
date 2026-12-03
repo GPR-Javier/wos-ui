@@ -22,6 +22,7 @@ function candidate(over: Partial<RunCandidate> = {}): RunCandidate {
     allowanceLines: [],
     overtimePay: 0,
     overtimeLines: [],
+    adjustmentLines: [],
     grossPay: 55499,
     absences: 0,
     statutoryDeductions: 0,
@@ -344,5 +345,127 @@ describe("figuresFromPayslip", () => {
       "Government",
       "Loans & other",
     ])
+  })
+})
+
+/**
+ * One-off adjustments ride inside the Allowances and Deductions sections rather than getting a
+ * payslip block of their own: blocks are locked and seeded, so a company holding a customised
+ * layout would never see a new one, and its gross would stop matching the sections above it.
+ * These tests pin that placement, and pin that the figures still reconcile.
+ */
+describe("adjustments", () => {
+  const num = (s: string) => Number(s.replace(/[₱,−]/g, ""))
+
+  it("groups an earning adjustment alongside the allowances and renames the section", () => {
+    const f = figuresFromCandidate(
+      candidate({
+        allowances: 1000,
+        allowanceLines: [{ label: "Transportation", amount: 1000 }],
+        adjustmentLines: [{ label: "Salary dispute May 1-15", amount: 2500 }],
+        grossPay: 53500,
+      }),
+      PERIOD
+    )
+    expect(f.allowances.groups!.map((g) => g.label)).toEqual([
+      "Allowances",
+      "Adjustments",
+    ])
+    // The heading override is what stops a dispute payout reading as an allowance.
+    expect(f.allowances.heading).toBe("Allowances & adjustments")
+    // Total covers both, because gross pay does.
+    expect(f.allowances.total).toBe("₱3,500.00")
+  })
+
+  it("keeps the plain allowances section when there are no adjustments", () => {
+    const f = figuresFromCandidate(
+      candidate({
+        allowances: 1000,
+        allowanceLines: [{ label: "Transportation", amount: 1000 }],
+      }),
+      PERIOD
+    )
+    expect(f.allowances.groups).toBeUndefined()
+    expect(f.allowances.heading).toBeUndefined()
+    expect(f.allowances.total).toBe("₱1,000.00")
+  })
+
+  it("prints a deduction-side adjustment unsigned in its own group", () => {
+    const f = figuresFromCandidate(
+      candidate({
+        adjustmentLines: [{ label: "Overpayment recovery", amount: -1500 }],
+        totalDeductions: 1500,
+      }),
+      PERIOD
+    )
+    const group = f.deductions.groups!.find((g) => g.label === "Adjustments")!
+    // The section it sits under already says the money went out, so no minus sign.
+    expect(group.rows).toEqual([
+      { label: "Overpayment recovery", amount: "₱1,500.00" },
+    ])
+    // An earning-only section stays empty rather than printing a zero total.
+    expect(f.allowances.groups).toBeUndefined()
+  })
+
+  it("does not double-report a recovery as an unexplained remainder", () => {
+    // The "Other" bucket exists for figures nothing accounts for. A recovery is accounted for, so
+    // counting it there as well would show the same deduction twice.
+    const f = figuresFromCandidate(
+      candidate({
+        adjustmentLines: [{ label: "Overpayment recovery", amount: -1500 }],
+        totalDeductions: 1500,
+      }),
+      PERIOD
+    )
+    expect(f.deductions.groups!.map((g) => g.label)).toEqual(["Adjustments"])
+    const sum = f.deductions
+      .groups!.flatMap((g) => g.rows)
+      .reduce((t, r) => t + num(r.amount), 0)
+    expect(sum).toBeCloseTo(num(f.deductions.total!), 2)
+  })
+
+  it("splits a mixed set across both sides", () => {
+    const f = figuresFromPayslip({
+      incentives: 0,
+      allowanceLines: [],
+      adjustmentLines: [
+        { label: "Dispute correction", amount: 2500 },
+        { label: "Equipment", amount: -400 },
+      ],
+      totalDeductions: 400,
+      grossPay: 2500,
+    })
+    expect(f.allowances.groups!.map((g) => g.label)).toEqual(["Adjustments"])
+    expect(f.allowances.total).toBe("₱2,500.00")
+    expect(
+      f.deductions.groups!.find((g) => g.label === "Adjustments")!.rows
+    ).toEqual([{ label: "Equipment", amount: "₱400.00" }])
+  })
+
+  it("ignores zero-amount lines on both sides", () => {
+    const f = figuresFromPayslip({
+      incentives: 500,
+      allowanceLines: [{ label: "Meal", amount: 500 }],
+      adjustmentLines: [{ label: "Written off", amount: 0 }],
+      totalDeductions: 0,
+    })
+    expect(f.allowances.groups).toBeUndefined()
+    expect(f.deductions.groups!.some((g) => g.label === "Adjustments")).toBe(
+      false
+    )
+  })
+
+  it("agrees between the preview and the payslip for the same figures", () => {
+    // A preview that disagrees with the document it previews is worse than none.
+    const lines = [{ label: "Dispute correction", amount: 2500 }]
+    const fromCandidate = figuresFromCandidate(
+      candidate({ allowances: 0, adjustmentLines: lines }),
+      PERIOD
+    )
+    const fromPayslip = figuresFromPayslip({
+      incentives: 0,
+      adjustmentLines: lines,
+    })
+    expect(fromPayslip.allowances).toEqual(fromCandidate.allowances)
   })
 })

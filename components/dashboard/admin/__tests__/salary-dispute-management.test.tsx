@@ -75,6 +75,8 @@ function dispute(over: Partial<SalaryDispute> = {}): SalaryDispute {
     reviewedAt: null,
     attachmentUrls: [],
     attachments: [],
+    adjustmentId: null,
+    adjustmentAmount: null,
     createdAt: "2026-05-21T09:00:00",
     updatedAt: "2026-05-21T09:00:00",
     ...over,
@@ -240,21 +242,67 @@ describe("review modal", () => {
     )
   })
 
-  it("approves with an optional note and warns that payroll is not touched", () => {
+  it("approves with the claimed discrepancy pre-filled as a correction", () => {
     renderSection()
     fireEvent.click(within(rowActions()).getByTitle("Approve"))
-    // The label used to promise an adjustment the backend never created.
-    expect(
-      screen.getByRole("button", { name: "Approve Dispute" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/pay adjustment itself is not created automatically/)
-    ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Approve Dispute" }))
+    const submit = screen.getByRole("button", {
+      name: "Approve & Create Adjustment",
+    })
+    // The amount is editable, but defaults to what the employee claimed (2500 on the fixture).
+    expect(screen.getByDisplayValue("2500")).toBeInTheDocument()
+    fireEvent.click(submit)
     expect(approveMutate).toHaveBeenCalledWith(
-      { id: 7, resolutionNotes: null },
+      {
+        id: 7,
+        resolutionNotes: null,
+        adjustmentAmount: 2500,
+        adjustmentType: "CORRECTION",
+        skipAdjustment: false,
+      },
       expect.anything()
     )
+  })
+
+  it("approves an edited amount rather than the claim", () => {
+    renderSection()
+    fireEvent.click(within(rowActions()).getByTitle("Approve"))
+    fireEvent.change(screen.getByDisplayValue("2500"), {
+      target: { value: "1800" },
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Approve & Create Adjustment" })
+    )
+    expect(approveMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ adjustmentAmount: 1800 }),
+      expect.anything()
+    )
+  })
+
+  /** For a dispute already settled in cash — posting one would pay the employee twice. */
+  it("can approve without an adjustment when settled outside payroll", () => {
+    renderSection()
+    fireEvent.click(within(rowActions()).getByTitle("Approve"))
+    fireEvent.click(screen.getByLabelText(/Settled outside payroll/))
+    fireEvent.click(screen.getByRole("button", { name: "Approve Dispute" }))
+    expect(approveMutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        skipAdjustment: true,
+        adjustmentAmount: null,
+        adjustmentType: null,
+      }),
+      expect.anything()
+    )
+  })
+
+  it("blocks approval while the amount is not a number", () => {
+    renderSection()
+    fireEvent.click(within(rowActions()).getByTitle("Approve"))
+    fireEvent.change(screen.getByDisplayValue("2500"), {
+      target: { value: "" },
+    })
+    expect(
+      screen.getByRole("button", { name: "Approve & Create Adjustment" })
+    ).toBeDisabled()
   })
 
   it("marks a pending dispute under review", () => {

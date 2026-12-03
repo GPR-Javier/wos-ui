@@ -124,7 +124,6 @@ describe("salaryDisputeApi client", () => {
 
   it.each([
     ["markUnderReview", "review"],
-    ["approve", "approve"],
     ["reject", "reject"],
     ["close", "close"],
   ] as const)("%s POSTs to the %s route with notes", async (fn, route) => {
@@ -135,13 +134,49 @@ describe("salaryDisputeApi client", () => {
     )
   })
 
-  it.each([["markUnderReview"], ["approve"], ["reject"], ["close"]] as const)(
+  it.each([["markUnderReview"], ["reject"], ["close"]] as const)(
     "%s coerces an omitted note to null",
     async (fn) => {
       await salaryDisputeApi[fn](11)
       expect(mockApi.post.mock.calls[0][1]).toEqual({ resolutionNotes: null })
     }
   )
+
+  // Approve takes an object, not a bare note: it decides the pay adjustment as well as the
+  // outcome, so the amount and type travel with it.
+  it("approve POSTs the note and the adjustment it should create", async () => {
+    await salaryDisputeApi.approve(11, {
+      resolutionNotes: "ok",
+      adjustmentAmount: 2500,
+      adjustmentType: "CORRECTION",
+    })
+    expect(mockApi.post).toHaveBeenCalledWith(
+      "/hr/salary-disputes/11/approve",
+      {
+        resolutionNotes: "ok",
+        adjustmentAmount: 2500,
+        adjustmentType: "CORRECTION",
+        skipAdjustment: false,
+      }
+    )
+  })
+
+  it("approve nulls an omitted amount and type so the backend falls back to the discrepancy", async () => {
+    await salaryDisputeApi.approve(11)
+    expect(mockApi.post.mock.calls[0][1]).toEqual({
+      resolutionNotes: null,
+      adjustmentAmount: null,
+      adjustmentType: null,
+      skipAdjustment: false,
+    })
+  })
+
+  it("approve passes skipAdjustment through for a dispute settled outside payroll", async () => {
+    await salaryDisputeApi.approve(11, { skipAdjustment: true })
+    expect(mockApi.post.mock.calls[0][1]).toMatchObject({
+      skipAdjustment: true,
+    })
+  })
 
   it("requestDocuments POSTs the required note", async () => {
     await salaryDisputeApi.requestDocuments(12, "Send the payslip PDF")
@@ -186,7 +221,7 @@ describe("salaryDisputeApi client", () => {
 
   it("never sends a companyId — the tenant comes from the session", async () => {
     await salaryDisputeApi.createMine(payload)
-    await salaryDisputeApi.approve(1, "note")
+    await salaryDisputeApi.approve(1, { resolutionNotes: "note" })
     const bodies = mockApi.post.mock.calls.map((c) => c[1])
     expect(bodies.some(containsCompanyId)).toBe(false)
   })

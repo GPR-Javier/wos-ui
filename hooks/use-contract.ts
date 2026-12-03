@@ -9,6 +9,8 @@ import {
   type CreateContractPayload,
   type UpdateContractPayload,
   type ContractStatus,
+  changeSalary,
+  type SalaryChangePayload,
 } from "@/lib/contract-api"
 
 export function useAllContracts() {
@@ -70,5 +72,21 @@ export function useDeleteContract(userId: number) {
   return useMutation({
     mutationFn: (contractId: number) => deleteContract(userId, contractId),
     onSuccess: () => qc.invalidateQueries({ queryKey: key(userId) }),
+  })
+}
+
+/**
+ * A raise or a cut. Invalidates the adjustments list as well as the contracts: a backdated change
+ * posts back pay, so the Salary Adjustments screen gains a row the moment this succeeds.
+ */
+export function useChangeSalary(userId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: SalaryChangePayload) => changeSalary(userId, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: key(userId) })
+      qc.invalidateQueries({ queryKey: ["contracts", "all"] })
+      qc.invalidateQueries({ queryKey: ["salary-adjustments"] })
+    },
   })
 }

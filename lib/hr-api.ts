@@ -1,6 +1,7 @@
 import { api, publicApi } from "./api"
 import type { PageResponse } from "./admin-api"
 import type { AssessmentPartType } from "./assessment-api"
+import type { PayLine } from "./pay-structure"
 
 export interface HrEmployee {
   id: number
@@ -57,6 +58,9 @@ export interface JobPosting {
   salaryFrom?: number | null
   salaryTo?: number | null
   salaryPeriod?: SalaryPeriod | null
+  /** Allowances the role advertises beyond the range; an offer starts from these. */
+  allowances?: PayLine[] | null
+  deductions?: PayLine[] | null
   status: "new" | "urgent" | "open" | "closed"
   /** Days a rejected candidate must wait before reapplying. null/0 = no cooldown. */
   reapplyCooldownDays?: number | null
@@ -83,6 +87,9 @@ export interface CreateJobPayload {
   salaryFrom?: number | null
   salaryTo?: number | null
   salaryPeriod?: SalaryPeriod | null
+  /** Allowances the role advertises beyond the range; an offer starts from these. */
+  allowances?: PayLine[] | null
+  deductions?: PayLine[] | null
   status: "new" | "urgent" | "open" | "closed"
   reapplyCooldownDays?: number | null
   tags: string[]

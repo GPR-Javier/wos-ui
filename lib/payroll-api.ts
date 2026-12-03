@@ -135,6 +135,12 @@ export interface RunCandidate {
   allowanceLines: PayslipLine[]
   overtimePay: number | null
   overtimeLines: PayslipOvertimeLine[]
+  /**
+   * One-off adjustments the run would carry, signed: positive is an earning, negative a deduction.
+   * Surfaced in the preview because an unexpected net is most often a dispute payout the previewer
+   * had forgotten about.
+   */
+  adjustmentLines: PayslipLine[]
   grossPay: number | null
   /** Unpaid leave for the period. */
   absences: number | null

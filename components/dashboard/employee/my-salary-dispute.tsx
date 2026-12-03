@@ -980,6 +980,24 @@ function DetailDialog({
             <p className="text-[12px] text-foreground">{dispute.reason}</p>
           </div>
 
+          {/* What was approved. The next question after "approved" is always the amount. */}
+          {dispute.adjustmentId !== null && (
+            <div className="flex items-start gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 dark:border-green-800/40 dark:bg-green-900/10">
+              <HugeiconsIcon
+                icon={CheckmarkCircle02Icon}
+                size={14}
+                strokeWidth={1.8}
+                className="mt-0.5 shrink-0 text-green-600 dark:text-green-400"
+              />
+              <p className="text-[12px] text-green-700 dark:text-green-400">
+                <span className="font-semibold">
+                  {fmtPeso(dispute.adjustmentAmount ?? 0)}
+                </span>{" "}
+                will be applied to your next payslip.
+              </p>
+            </div>
+          )}
+
           {/* Resolution notes */}
           {dispute.resolutionNotes && (
             <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 dark:border-blue-800/40 dark:bg-blue-900/10">

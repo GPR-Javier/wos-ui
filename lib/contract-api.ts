@@ -1,3 +1,4 @@
+import type { PayLine } from "./pay-structure"
 import { api } from "./api"
 import type { SchedulePolicyPayload } from "./schedule-policy-api"
 
@@ -154,6 +155,9 @@ export interface EmploymentContract {
   salaryAmount?: number | null
   currency?: string | null
   salaryPeriod?: string | null
+  /** Per-person allowances; empty means the position's defaults apply. */
+  allowances?: PayLine[] | null
+  deductions?: PayLine[] | null
   leaveCredits?: LeaveCredits | null
   applicantSignature?: string | null
   contractStatus: ContractStatus
@@ -181,6 +185,8 @@ export interface CreateContractPayload {
   salaryAmount?: number | null
   currency?: string | null
   salaryPeriod?: string | null
+  allowances?: PayLine[] | null
+  deductions?: PayLine[] | null
   leaveCredits?: LeaveCredits | null
   startDate: string
   endDate?: string | null
@@ -201,6 +207,9 @@ export interface UpdateContractPayload {
   salaryAmount?: number | null
   currency?: string | null
   salaryPeriod?: string | null
+  /** Null leaves them as they are; an empty list clears to the position defaults. */
+  allowances?: PayLine[] | null
+  deductions?: PayLine[] | null
   leaveCredits?: LeaveCredits | null
   contractStatus?: ContractStatus
   startDate?: string
@@ -256,3 +265,89 @@ export const updateContractStatus = (
 
 export const deleteContract = (userId: number, contractId: number) =>
   api.delete(`${base(userId)}/${contractId}`)
+
+// ── Salary change ─────────────────────────────────────────────────────────────
+
+export interface SalaryChangePayload {
+  newSalaryAmount: number
+  /** Null keeps the current contract's period. */
+  salaryPeriod?: string | null
+  effectiveDate: string // "YYYY-MM-DD"
+  reason?: string | null
+  /** Null keeps the superseded package; an empty list clears it. */
+  allowances?: PayLine[] | null
+  deductions?: PayLine[] | null
+  /** Post back pay for periods already released at the old rate. Ignored for a future date. */
+  postRetroAdjustment?: boolean
+}
+
+export interface SalaryChangeResult {
+  contract: EmploymentContract
+  previousSalaryAmount?: number | null
+  previousSalaryPeriod?: string | null
+  supersededContractId?: number | null
+  /** Null when no back pay was owed, or none was requested. */
+  retroAdjustmentId?: number | null
+  retroAmount?: number | null
+  retroPeriods: number
+}
+
+/**
+ * A raise or a cut, effective from a date. Writes a NEW contract and supersedes the current one —
+ * payroll resolves pay by contract start date, so editing the figure in place would silently
+ * reprice every period the old rate covered.
+ */
+export const changeSalary = (userId: number, payload: SalaryChangePayload) =>
+  api
+    .post<SalaryChangeResult>(`${base(userId)}/salary-change`, payload)
+    .then((r) => r.data)
+
+/**
+ * The contract governing pay today: the latest one that has already started and isn't a draft.
+ * Mirrors wos-payroll's `findInForce` and wos-hr's `inForceAt` — the rule payroll pays by.
+ */
+export function inForceContract(
+  contracts: EmploymentContract[] | undefined,
+  on: string = new Date().toISOString().slice(0, 10)
+): EmploymentContract | undefined {
+  return (contracts ?? [])
+    .filter((c) => c.contractStatus !== "DRAFT")
+    .filter((c) => !c.startDate || c.startDate <= on)
+    .sort((a, b) => (a.startDate < b.startDate ? 1 : -1))[0]
+}
+
+/**
+ * Normalise a stated salary to a monthly figure.
+ *
+ * Mirrors `SalaryResolver.toMonthly` in wos-payroll — the same table payroll actually pays by.
+ * Kept in step deliberately: this is display-only, and the backend recomputes anything it acts on.
+ */
+export function toMonthlySalary(
+  amount: number | null | undefined,
+  period: string | null | undefined
+): number {
+  if (amount == null) return 0
+  switch ((period ?? "monthly").trim().toLowerCase()) {
+    case "hourly":
+      return amount * 176
+    case "daily":
+      return amount * 22
+    case "weekly":
+      return amount * 4.333
+    case "semi-monthly":
+    case "semi_monthly":
+    case "semimonthly":
+      return amount * 2
+    case "yearly":
+    case "annual":
+      return amount / 12
+    // "monthly" and anything unrecognised are taken at face value, as payroll does.
+    default:
+      return amount
+  }
+}
+
+/** True for a contract paid as a fixed project fee — not a periodic salary payroll can run. */
+export function isFixedPrice(period: string | null | undefined): boolean {
+  return (period ?? "").trim().toLowerCase().startsWith("fixed")
+}

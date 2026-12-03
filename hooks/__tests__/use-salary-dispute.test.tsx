@@ -202,7 +202,6 @@ describe("salary dispute mutation hooks", () => {
 
   it.each([
     ["useMarkDisputeUnderReview", useMarkDisputeUnderReview, "markUnderReview"],
-    ["useApproveSalaryDispute", useApproveSalaryDispute, "approve"],
     ["useRejectSalaryDispute", useRejectSalaryDispute, "reject"],
     ["useCloseSalaryDispute", useCloseSalaryDispute, "close"],
   ] as const)("%s calls %s with id + notes", async (_name, hook, fn) => {
@@ -211,6 +210,39 @@ describe("salary dispute mutation hooks", () => {
     result.current.mutate({ id: 6, resolutionNotes: "note" })
     await waitFor(() => expect(mockApi[fn]).toHaveBeenCalledWith(6, "note"))
     await waitFor(() => expect(invalidateSpy).toHaveBeenCalledWith(KEY))
+  })
+
+  it("useApproveSalaryDispute splits the id out and passes the adjustment through", async () => {
+    const { wrapper } = setup()
+    const { result } = renderHook(() => useApproveSalaryDispute(), { wrapper })
+    result.current.mutate({
+      id: 6,
+      resolutionNotes: "note",
+      adjustmentAmount: 2500,
+      adjustmentType: "CORRECTION",
+    })
+    await waitFor(() =>
+      expect(mockApi.approve).toHaveBeenCalledWith(6, {
+        resolutionNotes: "note",
+        adjustmentAmount: 2500,
+        adjustmentType: "CORRECTION",
+      })
+    )
+  })
+
+  /**
+   * Approving creates an adjustment in payroll, so the adjustments list has to be refetched too —
+   * otherwise the Salary Adjustments screen sits there missing the row it just caused.
+   */
+  it("useApproveSalaryDispute also invalidates the adjustments list", async () => {
+    const { wrapper, invalidateSpy } = setup()
+    const { result } = renderHook(() => useApproveSalaryDispute(), { wrapper })
+    result.current.mutate({ id: 6 })
+    await waitFor(() =>
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["salary-adjustments"],
+      })
+    )
   })
 
   it("useRequestDisputeDocuments calls requestDocuments with the required note", async () => {
