@@ -2,13 +2,19 @@ import { api } from "./api"
 import type { PageResponse } from "./admin-api"
 
 /** Discriminator for the unified employee request feed. */
-export type RequestKind = "LEAVE" | "COE" | "OVERTIME" | "CHANGE_TIME" | "OB"
+export type RequestKind =
+  | "LEAVE"
+  | "COE"
+  | "OVERTIME"
+  | "CHANGE_TIME"
+  | "OB"
+  | "SALARY_DISPUTE"
 
 /** Normalized status grouping the feed filters + colour-codes on. */
 export type RequestBucket = "APPROVED" | "PENDING" | "DECLINED" | "NEUTRAL"
 
 /**
- * One row of the unified feed. A flat union across the four request types — only the source fields
+ * One row of the unified feed. A flat union across the six request types — only the source fields
  * relevant to `type` are populated; the frontend composes the display using its own label maps.
  */
 export interface RequestSummary {
@@ -33,9 +39,11 @@ export interface RequestSummary {
   overtimeType: string | null
   overtimeDate: string | null
   hours: number | null
-  // CHANGE_TIME
+  // CHANGE_TIME / OB / SALARY_DISPUTE — change-time type, OB duration, or dispute category
   requestType: string | null
   attendanceDate: string | null
+  // SALARY_DISPUTE — the disputed discrepancy; `purpose` carries the payroll period for these rows
+  amount: number | null
 }
 
 export interface RequestFeedParams {

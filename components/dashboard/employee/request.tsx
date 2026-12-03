@@ -65,6 +65,11 @@ import {
   type ChangeTimeRequestType,
 } from "@/lib/change-time-api"
 import { type ObStatus, type ObDuration } from "@/lib/ob-api"
+import {
+  DISPUTE_CATEGORY_LABEL,
+  type DisputeCategory,
+  type DisputeStatus,
+} from "@/lib/salary-dispute-api"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Calendar01Icon,
@@ -73,6 +78,7 @@ import {
   Clock01Icon,
   ClockPlusIcon,
   Cancel01Icon,
+  Coins01Icon,
 } from "@hugeicons/core-free-icons"
 
 // ── request type cards ────────────────────────────────────────────────────────
@@ -150,7 +156,7 @@ function RequestTypeCard({
 
 // ── feed display mapping ────────────────────────────────────────────────────────
 
-type DisplayType = "leave" | "coe" | "dtr" | "ot" | "ob"
+type DisplayType = "leave" | "coe" | "dtr" | "ot" | "ob" | "dispute"
 
 const typeLabel: Record<DisplayType, string> = {
   leave: "Leave",
@@ -158,17 +164,19 @@ const typeLabel: Record<DisplayType, string> = {
   dtr: "Time change",
   ot: "Overtime",
   ob: "Official business",
+  dispute: "Salary dispute",
 }
 
 const typeVariant: Record<
   DisplayType,
-  "blue" | "purple" | "amber" | "red" | "green"
+  "blue" | "purple" | "amber" | "red" | "green" | "cyan"
 > = {
   leave: "blue",
   coe: "purple",
   dtr: "amber",
   ot: "red",
   ob: "green",
+  dispute: "cyan",
 }
 
 const bucketVariant: Record<RequestBucket, "green" | "amber" | "red" | "gray"> =
@@ -221,6 +229,17 @@ const OB_DURATION_LABEL: Record<ObDuration, string> = {
   CUSTOM: "Custom hours",
 }
 
+const DISPUTE_STATUS_LABEL: Record<DisputeStatus, string> = {
+  DRAFT: "Draft",
+  PENDING: "Pending",
+  UNDER_REVIEW: "Under review",
+  PENDING_DOCUMENTS: "Docs requested",
+  APPROVED: "Approved",
+  REJECTED: "Rejected",
+  CLOSED: "Closed",
+  CANCELLED: "Cancelled",
+}
+
 const TYPE_FILTERS: { label: string; value?: RequestKind }[] = [
   { label: "All" },
   { label: "Leave", value: "LEAVE" },
@@ -228,6 +247,7 @@ const TYPE_FILTERS: { label: string; value?: RequestKind }[] = [
   { label: "Overtime", value: "OVERTIME" },
   { label: "Time change", value: "CHANGE_TIME" },
   { label: "Official business", value: "OB" },
+  { label: "Salary dispute", value: "SALARY_DISPUTE" },
 ]
 
 const PAGE_SIZE = 10
@@ -317,6 +337,19 @@ function describe(r: RequestSummary): DisplayRow {
         forDate: fmtDay(r.attendanceDate!),
         statusLabel: OB_STATUS_LABEL[r.status as ObStatus],
         href: "/dashboard/my-or",
+      }
+    case "SALARY_DISPUTE":
+      // The feed reuses `purpose` for the free-text payroll period and `requestType` for the
+      // dispute category; `amount` is the discrepancy.
+      return {
+        type: "dispute",
+        title: "Salary dispute",
+        meta: `${r.purpose ?? "—"} · ${
+          DISPUTE_CATEGORY_LABEL[r.requestType as DisputeCategory]
+        }${r.amount ? ` · ₱${r.amount.toLocaleString("en-PH")}` : ""}`,
+        forDate: r.attendanceDate ? fmtDay(r.attendanceDate) : "—",
+        statusLabel: DISPUTE_STATUS_LABEL[r.status as DisputeStatus],
+        href: "/dashboard/my-salary-dispute",
       }
   }
 }
@@ -447,7 +480,7 @@ export function RequestSection() {
       </div>
 
       {/* ── Request type cards ── */}
-      <div className="grid grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <RequestTypeCard
           accent="primary"
           title="Leave request"
@@ -489,6 +522,17 @@ export function RequestSection() {
           onClick={() => setOtOpen(true)}
           icon={
             <HugeiconsIcon icon={ClockPlusIcon} size={18} strokeWidth={1.8} />
+          }
+        />
+        {/* No modal for this one — filing a dispute needs the payslip figures to hand, so the
+            card opens the dispute screen where the history and amounts are visible. */}
+        <RequestTypeCard
+          accent="violet"
+          title="Salary dispute"
+          description="Dispute a payslip that came out wrong"
+          onClick={() => router.push(slugHref("/dashboard/my-salary-dispute"))}
+          icon={
+            <HugeiconsIcon icon={Coins01Icon} size={18} strokeWidth={1.8} />
           }
         />
       </div>

@@ -20,6 +20,8 @@ type Tab = {
   icon: IconSvgElement
   /** When set, the tab is only shown if the user's authorities include this code. */
   authority?: string
+  /** When set, the tab is shown if the user holds ANY of these codes. */
+  anyAuthority?: string[]
 }
 
 const TABS: Tab[] = [
@@ -37,7 +39,13 @@ const TABS: Tab[] = [
     label: "Face ID",
     href: "/dashboard/settings/face-id",
     icon: FaceIdIcon,
-    authority: "BIOMETRICS:ENROLL_FACE",
+    // Anyone who may enroll, plus anyone whose role REQUIRES a face to punch — the latter must be
+    // able to reach this tab or they cannot clock in at all. Mirrors the controller's CAN_ENROLL.
+    anyAuthority: [
+      "BIOMETRICS:ENROLL_FACE",
+      "DTR:REQUIRE_FACE_IN_APP",
+      "DTR:REQUIRE_FACE_KIOSK",
+    ],
   },
   {
     label: "Notifications",
@@ -56,9 +64,15 @@ export function SettingsTabs() {
   const slugHref = useSlugHref()
   const authorities = useAuthStore((s) => s.authorities)
 
-  const visibleTabs = TABS.filter(
-    (tab) => !tab.authority || authorities.includes(tab.authority)
-  )
+  const visibleTabs = TABS.filter((tab) => {
+    if (tab.authority && !authorities.includes(tab.authority)) return false
+    if (
+      tab.anyAuthority &&
+      !tab.anyAuthority.some((a) => authorities.includes(a))
+    )
+      return false
+    return true
+  })
 
   return (
     <div className="shrink-0 border-b border-border px-6">

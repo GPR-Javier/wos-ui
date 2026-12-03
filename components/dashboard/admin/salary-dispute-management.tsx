@@ -13,7 +13,7 @@ import {
   Clock01Icon,
   Alert01Icon,
   MessageQuestionIcon,
-  ArrowRight01Icon,
+  ArchiveIcon,
 } from "@hugeicons/core-free-icons"
 import { StatCard } from "@/components/custom/stat-card"
 import { StatusBadge } from "@/components/custom/status-badge"
@@ -41,6 +41,7 @@ import { TablePagination } from "@/components/custom/table-pagination"
 import { cn } from "@/lib/utils"
 import {
   useAllSalaryDisputes,
+  useDisputeSummary,
   useMarkDisputeUnderReview,
   useRequestDisputeDocuments,
   useApproveSalaryDispute,
@@ -50,6 +51,7 @@ import {
 import {
   DISPUTE_CATEGORY_LABEL,
   DISPUTE_CATEGORY_COLOR,
+  formatFileSize,
   type SalaryDispute,
   type DisputeStatus,
 } from "@/lib/salary-dispute-api"
@@ -67,6 +69,7 @@ const STATUS_VARIANT: Record<
   APPROVED: "green",
   REJECTED: "red",
   CLOSED: "gray",
+  CANCELLED: "gray",
 }
 
 const STATUS_LABEL: Record<DisputeStatus, string> = {
@@ -77,6 +80,7 @@ const STATUS_LABEL: Record<DisputeStatus, string> = {
   APPROVED: "Approved",
   REJECTED: "Rejected",
   CLOSED: "Closed",
+  CANCELLED: "Cancelled",
 }
 
 const STATUS_FILTERS: { label: string; value?: DisputeStatus }[] = [
@@ -86,6 +90,7 @@ const STATUS_FILTERS: { label: string; value?: DisputeStatus }[] = [
   { label: "Docs Requested", value: "PENDING_DOCUMENTS" },
   { label: "Approved", value: "APPROVED" },
   { label: "Rejected", value: "REJECTED" },
+  { label: "Closed", value: "CLOSED" },
 ]
 
 type ReviewMode =
@@ -308,16 +313,16 @@ function ReviewModal({
             </p>
           </div>
 
-          {/* Attachments */}
-          {dispute.attachmentUrls?.length > 0 && (
+          {/* Attachments — opened in a new tab; the endpoint re-checks access. */}
+          {dispute.attachments?.length > 0 && (
             <div className="space-y-1">
               <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                Attachments ({dispute.attachmentUrls.length})
+                Attachments ({dispute.attachments.length})
               </p>
-              {dispute.attachmentUrls.map((url, i) => (
+              {dispute.attachments.map((a) => (
                 <a
-                  key={i}
-                  href={url}
+                  key={a.id}
+                  href={a.url}
                   target="_blank"
                   rel="noreferrer"
                   className="flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-[12px] text-primary hover:bg-muted/40"
@@ -326,8 +331,12 @@ function ReviewModal({
                     icon={File01Icon}
                     size={13}
                     strokeWidth={1.8}
+                    className="shrink-0"
                   />
-                  View attachment {i + 1}
+                  <span className="truncate">{a.fileName}</span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {formatFileSize(a.sizeBytes)}
+                  </span>
                 </a>
               ))}
             </div>
@@ -354,6 +363,23 @@ function ReviewModal({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
               />
+            </div>
+          )}
+
+          {/* Approving records the decision; it does not touch payroll (see below). */}
+          {mode === "approve" && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 dark:border-amber-800/40 dark:bg-amber-900/10">
+              <HugeiconsIcon
+                icon={Alert01Icon}
+                size={14}
+                strokeWidth={1.8}
+                className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
+              />
+              <p className="text-[12px] text-amber-700 dark:text-amber-400">
+                This records the decision and notifies the employee. The pay
+                adjustment itself is not created automatically — apply it in the
+                next payroll run, then close the dispute.
+              </p>
             </div>
           )}
 
@@ -409,7 +435,7 @@ function ReviewModal({
               disabled={busy}
               onClick={handleSubmit}
             >
-              {busy ? "Approving…" : "Approve & Create Adjustment"}
+              {busy ? "Approving…" : "Approve Dispute"}
             </Button>
           )}
           {mode === "reject" && (
@@ -462,22 +488,16 @@ export function SalaryDisputeManagementSection() {
   const total = q.data?.totalElements ?? 0
   const totalPages = q.data?.totalPages ?? 0
 
-  const summaryQ = useAllSalaryDisputes({ size: 200 })
-  const allItems = summaryQ.data?.content ?? []
+  // Aggregated server-side, so the cards stay true regardless of filter or page —
+  // this used to be a second size:200 listing, which both capped and skewed the totals.
+  const summaryQ = useDisputeSummary()
+  const byStatus = summaryQ.data?.byStatus
   const summaryCounts = {
-    total: allItems.length,
-    pending: allItems.filter((r) => r.status === "PENDING").length,
-    underReview: allItems.filter(
-      (r) => r.status === "UNDER_REVIEW" || r.status === "PENDING_DOCUMENTS"
-    ).length,
-    totalOpenDiscrepancy: allItems
-      .filter(
-        (r) =>
-          r.status !== "REJECTED" &&
-          r.status !== "CLOSED" &&
-          r.status !== "APPROVED"
-      )
-      .reduce((s, r) => s + r.discrepancyAmount, 0),
+    total: summaryQ.data?.total ?? 0,
+    pending: byStatus?.PENDING ?? 0,
+    underReview:
+      (byStatus?.UNDER_REVIEW ?? 0) + (byStatus?.PENDING_DOCUMENTS ?? 0),
+    totalOpenDiscrepancy: summaryQ.data?.openDiscrepancy ?? 0,
   }
 
   return (
@@ -815,6 +835,26 @@ export function SalaryDisputeManagementSection() {
                             strokeWidth={2}
                           />
                           <span className="sr-only">Reject</span>
+                        </Button>
+                      )}
+
+                      {/* Close — the wrap-up once a decision has been actioned in payroll */}
+                      {(r.status === "APPROVED" || r.status === "REJECTED") && (
+                        <Button
+                          size="icon-xs"
+                          variant="outline"
+                          onClick={() =>
+                            setReviewTarget({ dispute: r, mode: "close" })
+                          }
+                          title="Close dispute"
+                          data-testid="close-dispute"
+                        >
+                          <HugeiconsIcon
+                            icon={ArchiveIcon}
+                            size={12}
+                            strokeWidth={2}
+                          />
+                          <span className="sr-only">Close</span>
                         </Button>
                       )}
                     </div>

@@ -5,6 +5,7 @@ import {
   salaryDisputeApi,
   type DisputeStatus,
   type CreateDisputePayload,
+  type UpdateDisputePayload,
 } from "@/lib/salary-dispute-api"
 
 const KEY = ["salary-disputes"] as const
@@ -15,6 +16,24 @@ export function useMySalaryDisputes(
   return useQuery({
     queryKey: [...KEY, "me", params],
     queryFn: () => salaryDisputeApi.listMine(params),
+  })
+}
+
+/**
+ * Totals for the stat cards, aggregated server-side. Separate from the table query so paging or
+ * filtering the table never changes the figures.
+ */
+export function useMyDisputeSummary() {
+  return useQuery({
+    queryKey: [...KEY, "me", "summary"],
+    queryFn: () => salaryDisputeApi.mySummary(),
+  })
+}
+
+export function useDisputeSummary() {
+  return useQuery({
+    queryKey: [...KEY, "summary"],
+    queryFn: () => salaryDisputeApi.summary(),
   })
 }
 
@@ -41,10 +60,54 @@ export function useCreateSalaryDispute() {
   })
 }
 
+export function useUpdateSalaryDispute() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: UpdateDisputePayload }) =>
+      salaryDisputeApi.updateMine(id, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  })
+}
+
+export function useSubmitSalaryDispute() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => salaryDisputeApi.submitMine(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  })
+}
+
+export function useResubmitSalaryDispute() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, message }: { id: number; message?: string | null }) =>
+      salaryDisputeApi.resubmitMine(id, message),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  })
+}
+
 export function useCancelSalaryDispute() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => salaryDisputeApi.cancelMine(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  })
+}
+
+export function useUploadDisputeAttachments() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, files }: { id: number; files: File[] }) =>
+      salaryDisputeApi.uploadAttachments(id, files),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  })
+}
+
+export function useDeleteDisputeAttachment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, attachmentId }: { id: number; attachmentId: number }) =>
+      salaryDisputeApi.deleteAttachment(id, attachmentId),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   })
 }

@@ -10,6 +10,7 @@ import {
   useBreakStart,
   useBreakEnd,
 } from "@/hooks/use-employee"
+import { useMyFaceEnrollment } from "@/hooks/use-face-enrollment"
 import type { AttendanceBreakEntry } from "@/lib/employee-api"
 
 // ── Break model ───────────────────────────────────────────────────────────────
@@ -159,12 +160,21 @@ export function useAttendanceClock(options: UseAttendanceClockOptions = {}) {
   const [completedToday, setCompletedToday] = useState(false)
   const cardRef = useRef<HTMLDivElement>(null)
 
-  // Face-verification gating: BIOMETRICS:ENROLL_FACE is the single Face ID switch — roles that
-  // hold it must pass a live face match before clock-in/out; others punch directly. wos-hr
-  // enforces the same authority server-side, so this only decides whether to show the modal.
-  const requiresFaceVerification = useAuthStore((s) =>
-    s.authorities.includes("BIOMETRICS:ENROLL_FACE")
+  // Face-verification gating. wos-hr enforces the per-channel role policy
+  // (DTR:REQUIRE_FACE_IN_APP), NOT the BIOMETRICS:ENROLL_FACE capability — gating on the latter
+  // made the client disagree with the server in both directions: a role required to verify but
+  // without the enroll capability punched with no descriptor and got a 400 ("A face scan is
+  // required"), while a role holding only the capability was shown a camera it never needed.
+  //
+  // The server's own answer (`faceRequired` on /biometrics/face/me) is authoritative, because it
+  // is read live — an admin flipping the role flag mid-session would outrun any token snapshot.
+  // The authority is the fallback only until that query resolves, so the first punch after a
+  // reload can't slip through unverified.
+  const faceAuthority = useAuthStore((s) =>
+    s.authorities.includes("DTR:REQUIRE_FACE_IN_APP")
   )
+  const { data: faceStatus } = useMyFaceEnrollment()
+  const requiresFaceVerification = faceStatus?.faceRequired ?? faceAuthority
 
   const { data: attendanceData } = useAttendance({ page: 0, size: 1 })
 

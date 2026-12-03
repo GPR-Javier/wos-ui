@@ -20,6 +20,26 @@ export type DisputeStatus =
   | "APPROVED"
   | "REJECTED"
   | "CLOSED"
+  | "CANCELLED"
+
+export interface DisputeAttachment {
+  id: number
+  fileName: string
+  contentType: string | null
+  sizeBytes: number | null
+  /** Proxy-relative download path — usable directly as an href; the session cookie travels with it. */
+  url: string
+  uploadedAt: string | null
+}
+
+export interface DisputeSummary {
+  /** Count per status — every status present, zeroes included. */
+  byStatus: Record<DisputeStatus, number>
+  total: number
+  /** PENDING + UNDER_REVIEW + PENDING_DOCUMENTS. */
+  open: number
+  openDiscrepancy: number
+}
 
 export interface SalaryDispute {
   id: number
@@ -38,7 +58,9 @@ export interface SalaryDispute {
   reviewedBy: number | null
   reviewedByName: string | null
   reviewedAt: string | null
+  /** Download URLs, in upload order. Mirrors `attachments[].url`. */
   attachmentUrls: string[]
+  attachments: DisputeAttachment[]
   createdAt: string
   updatedAt: string
 }
@@ -53,6 +75,9 @@ export interface CreateDisputePayload {
   isDraft?: boolean
 }
 
+/** An edit never moves the dispute's status — `submit` and `resubmit` do that explicitly. */
+export type UpdateDisputePayload = Omit<CreateDisputePayload, "isDraft">
+
 export interface ReviewDisputePayload {
   resolutionNotes?: string | null
 }
@@ -61,6 +86,11 @@ export const salaryDisputeApi = {
   // Employee
   createMine: (body: CreateDisputePayload) =>
     api.post<SalaryDispute>("/hr/salary-disputes", body).then((r) => r.data),
+
+  updateMine: (id: number, body: UpdateDisputePayload) =>
+    api
+      .put<SalaryDispute>(`/hr/salary-disputes/${id}`, body)
+      .then((r) => r.data),
 
   listMine: (
     params: { status?: DisputeStatus; page?: number; size?: number } = {}
@@ -71,12 +101,57 @@ export const salaryDisputeApi = {
       })
       .then((r) => r.data),
 
+  mySummary: () =>
+    api
+      .get<DisputeSummary>("/hr/salary-disputes/me/summary")
+      .then((r) => r.data),
+
+  /** Submits a saved draft for review. */
+  submitMine: (id: number) =>
+    api
+      .post<SalaryDispute>(`/hr/salary-disputes/${id}/submit`)
+      .then((r) => r.data),
+
+  /** Answers a documents request — requires at least one attachment on the dispute. */
+  resubmitMine: (id: number, message?: string | null) =>
+    api
+      .post<SalaryDispute>(`/hr/salary-disputes/${id}/resubmit`, {
+        message: message ?? null,
+      })
+      .then((r) => r.data),
+
   cancelMine: (id: number) =>
     api
       .post<SalaryDispute>(`/hr/salary-disputes/${id}/cancel`)
       .then((r) => r.data),
 
+  // Attachments — shared by both sides; the backend decides who may write.
+  uploadAttachments: (id: number, files: File[]) => {
+    const form = new FormData()
+    files.forEach((f) => form.append("files", f))
+    // Let the browser set the multipart boundary — an explicit JSON content-type
+    // (the api instance default) would make Spring reject the body.
+    return api
+      .post<
+        DisputeAttachment[]
+      >(`/hr/salary-disputes/${id}/attachments`, form, { headers: { "Content-Type": undefined } })
+      .then((r) => r.data)
+  },
+
+  listAttachments: (id: number) =>
+    api
+      .get<DisputeAttachment[]>(`/hr/salary-disputes/${id}/attachments`)
+      .then((r) => r.data),
+
+  deleteAttachment: (id: number, attachmentId: number) =>
+    api
+      .delete<void>(`/hr/salary-disputes/${id}/attachments/${attachmentId}`)
+      .then((r) => r.data),
+
   // Admin / Payroll
+  summary: () =>
+    api.get<DisputeSummary>("/hr/salary-disputes/summary").then((r) => r.data),
+
   listAll: (
     params: {
       status?: DisputeStatus
@@ -154,6 +229,15 @@ export const DISPUTE_CATEGORY_COLOR: Record<
   ATTENDANCE_DISCREPANCY: "cyan",
   HOLIDAY_PAY_ISSUE: "green",
   OTHER: "gray",
+}
+
+/** "412 KB" / "1.3 MB" — attachment rows show a size next to the filename. */
+export function formatFileSize(bytes: number | null | undefined): string {
+  if (bytes == null || bytes < 0) return ""
+  if (bytes < 1024) return `${bytes} B`
+  const kb = bytes / 1024
+  if (kb < 1024) return `${Math.round(kb)} KB`
+  return `${(kb / 1024).toFixed(1)} MB`
 }
 
 export const DISPUTE_CATEGORIES: DisputeCategory[] = [

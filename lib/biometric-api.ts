@@ -5,6 +5,12 @@ export type FaceEnrollmentStatus = "ACTIVE" | "REVOKED"
 /** My Face ID enrollment status — the raw descriptors are never returned by the backend. */
 export interface FaceEnrollmentStatusResponse {
   enrolled: boolean
+  /**
+   * Whether a face match gates this employee's clock-in/out in the app — the live role policy
+   * (`DTR:REQUIRE_FACE_IN_APP`), which is what the punch endpoints enforce. Not the same thing as
+   * holding `BIOMETRICS:ENROLL_FACE`, which only permits enrolling.
+   */
+  faceRequired: boolean
   status: FaceEnrollmentStatus | null
   templateCount: number
   modelVersion: string | null
@@ -41,7 +47,7 @@ export interface FaceEnrollmentAdminRow {
   userId: number
   name: string | null
   email: string | null
-  /** Their role grants BIOMETRICS:ENROLL_FACE — i.e. a face match gates their clock-in/out. */
+  /** Their role requires a face to punch (DTR:REQUIRE_FACE_IN_APP / _KIOSK). */
   faceRequired: boolean
   enrolled: boolean
   status: FaceEnrollmentStatus | null
