@@ -1,0 +1,5 @@
+# Local working documents — plans, analyses, scratch notes.
+# Nothing in this directory is committed except this file, so drafts can live
+# beside the code they describe without entering the repo history.
+*
+!.gitignore
